@@ -1,0 +1,9 @@
+{
+  "name": "@expense-tracker/mobile",
+  "private": true,
+  "version": "0.1.0",
+  "main": "expo-router/entry",
+  "scripts": { "start": "expo start", "android": "expo start --android", "typecheck": "tsc --noEmit" },
+  "dependencies": { "@expense-tracker/shared": "workspace:*", "expo": "~53.0.20", "expo-router": "~5.1.4", "expo-sqlite": "~15.2.14", "expo-status-bar": "~2.2.3", "react": "19.0.0", "react-native": "0.79.5", "zod": "^3.25.76" },
+  "devDependencies": { "@types/react": "~19.0.10", "typescript": "~5.8.3" }
+}

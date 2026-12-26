@@ -1,0 +1,11 @@
+{
+  "name": "expense-tracker",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.6.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @expense-tracker/web dev",
+    "dev:mobile": "pnpm --filter @expense-tracker/mobile start",
+    "dev:api": "python -m uvicorn app.main:app --reload --app-dir Backend"
+  }
+}
