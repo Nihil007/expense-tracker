@@ -1,9 +1,13 @@
-import { apiRequest } from './client';
+import { apiRequest, getCachedApiData } from './client';
 import type { AccountDeleteResult, AccountList, AccountRead } from '../types/api';
 
 export async function getAccounts() {
   const response = await apiRequest<AccountList>('/accounts');
   return response.items;
+}
+
+export function getCachedAccounts() {
+  return getCachedApiData<AccountList>('/accounts')?.items;
 }
 
 export function createBankAccount(account_name: string): Promise<AccountRead> {

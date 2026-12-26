@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Plus, Trash2, WalletCards } from 'lucide-react';
-import { getAccounts } from '../api/accounts';
+import { getAccounts, getCachedAccounts } from '../api/accounts';
 import { ApiError, getCachedApiData } from '../api/client';
 import { getLoans } from '../api/loans';
 import { LoanActionModal, type LoanAction } from '../components/lending/LoanActionModal';
@@ -35,8 +35,8 @@ function LoanCard({ loan, onOpen, onMore, onRepay, onDelete }: { loan: Loan; onO
 
 export function LendingPage() {
   const [loans, setLoans] = useState<Loan[]>(() => getCachedApiData<Loan[]>('/loans') ?? []);
-  const [accounts, setAccounts] = useState<Account[]>(() => getCachedApiData<Account[]>('/accounts') ?? []);
-  const [loading, setLoading] = useState(() => !getCachedApiData<Loan[]>('/loans') || !getCachedApiData<Account[]>('/accounts'));
+  const [accounts, setAccounts] = useState<Account[]>(() => getCachedAccounts() ?? []);
+  const [loading, setLoading] = useState(() => !getCachedApiData<Loan[]>('/loans') || !getCachedAccounts());
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [activeTab, setActiveTab] = useState<DirectionTab>('LEND_TO');
   const [action, setAction] = useState<LoanAction | null>(null);
@@ -47,7 +47,7 @@ export function LendingPage() {
 
   useEffect(() => {
     let active = true;
-    if (!getCachedApiData<Loan[]>('/loans') || !getCachedApiData<Account[]>('/accounts')) setLoading(true);
+    if (!getCachedApiData<Loan[]>('/loans') || !getCachedAccounts()) setLoading(true);
     setError(null);
     Promise.all([getLoans(), getAccounts()])
       .then(([nextLoans, nextAccounts]) => {

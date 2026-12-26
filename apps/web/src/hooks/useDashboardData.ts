@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getAccounts } from '../api/accounts';
+import { getAccounts, getCachedAccounts } from '../api/accounts';
 import { getDashboard } from '../api/dashboard';
 import { ApiError, getCachedApiData } from '../api/client';
 import type { Account, DashboardResponse } from '../types/api';
@@ -15,8 +15,8 @@ export function useDashboardData() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [state, setState] = useState<DashboardState>(() => {
     const dashboard = getCachedApiData<DashboardResponse>('/dashboard') ?? null;
-    const accounts = getCachedApiData<Account[]>('/accounts') ?? [];
-    return { dashboard, accounts, loading: !dashboard || !getCachedApiData<Account[]>('/accounts'), error: null };
+    const accounts = getCachedAccounts() ?? [];
+    return { dashboard, accounts, loading: !dashboard || !getCachedAccounts(), error: null };
   });
 
   useEffect(() => {

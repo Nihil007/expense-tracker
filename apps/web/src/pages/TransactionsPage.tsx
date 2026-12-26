@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { ApiError, getCachedApiData } from '../api/client';
-import { getAccounts } from '../api/accounts';
+import { getAccounts, getCachedAccounts } from '../api/accounts';
 import { getTransactionSummary, getTransactions, transactionCachePath, type TransactionQuery } from '../api/transactions';
 import type { Account, Transaction, TransactionList, TransactionSummary, TransactionType } from '../types/api';
 import { EmptyState } from '../components/feedback/EmptyState';
@@ -120,11 +120,11 @@ type PageError = { title: string; message: string };
 
 export function TransactionsPage() {
   const [summary, setSummary] = useState<TransactionSummary | null>(() => getCachedApiData<TransactionSummary>('/transactions/summary') ?? null);
-  const [accounts, setAccounts] = useState<Account[]>(() => getCachedApiData<Account[]>('/accounts') ?? []);
+  const [accounts, setAccounts] = useState<Account[]>(() => getCachedAccounts() ?? []);
   const [transactions, setTransactions] = useState<Transaction[]>(() => getCachedApiData<TransactionList>(transactionCachePath({ skip: 0, limit: 25 }))?.items ?? []);
   const [total, setTotal] = useState(() => getCachedApiData<TransactionList>(transactionCachePath({ skip: 0, limit: 25 }))?.total ?? 0);
   const [loading, setLoading] = useState(() => !getCachedApiData<TransactionList>(transactionCachePath({ skip: 0, limit: 25 })));
-  const [referenceLoading, setReferenceLoading] = useState(() => !getCachedApiData<TransactionSummary>('/transactions/summary') || !getCachedApiData<Account[]>('/accounts'));
+  const [referenceLoading, setReferenceLoading] = useState(() => !getCachedApiData<TransactionSummary>('/transactions/summary') || !getCachedAccounts());
   const [error, setError] = useState<PageError | null>(null);
   const [referenceError, setReferenceError] = useState<PageError | null>(null);
   const [searchInput, setSearchInput] = useState('');
@@ -154,7 +154,7 @@ export function TransactionsPage() {
 
   useEffect(() => {
     let active = true;
-    if (!getCachedApiData<TransactionSummary>('/transactions/summary') || !getCachedApiData<Account[]>('/accounts')) setReferenceLoading(true);
+    if (!getCachedApiData<TransactionSummary>('/transactions/summary') || !getCachedAccounts()) setReferenceLoading(true);
     setReferenceError(null);
     Promise.all([getTransactionSummary(), getAccounts()])
       .then(([nextSummary, nextAccounts]) => {

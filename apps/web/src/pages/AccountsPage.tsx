@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Banknote, Landmark, Pencil, Plus, Trash2 } from 'lucide-react';
-import { getAccounts } from '../api/accounts';
-import { ApiError, getCachedApiData } from '../api/client';
+import { getAccounts, getCachedAccounts } from '../api/accounts';
+import { ApiError } from '../api/client';
 import { AccountDetailsModal } from '../components/accounts/AccountDetailsModal';
 import { AccountFormModal } from '../components/accounts/AccountFormModal';
 import { DeleteAccountModal } from '../components/accounts/DeleteAccountModal';
@@ -28,8 +28,8 @@ function AccountCard({ account, onOpen, onRename, onDelete }: { account: Account
 }
 
 export function AccountsPage() {
-  const [accounts, setAccounts] = useState<Account[]>(() => getCachedApiData<Account[]>('/accounts') ?? []);
-  const [loading, setLoading] = useState(() => !getCachedApiData<Account[]>('/accounts'));
+  const [accounts, setAccounts] = useState<Account[]>(() => getCachedAccounts() ?? []);
+  const [loading, setLoading] = useState(() => !getCachedAccounts());
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [modal, setModal] = useState<AccountModal>(null);
   const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
@@ -38,7 +38,7 @@ export function AccountsPage() {
 
   useEffect(() => {
     let active = true;
-    if (!getCachedApiData<Account[]>('/accounts')) setLoading(true);
+    if (!getCachedAccounts()) setLoading(true);
     setError(null);
     getAccounts()
       .then((nextAccounts) => { if (active) setAccounts(nextAccounts); })
