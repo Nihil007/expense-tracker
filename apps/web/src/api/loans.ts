@@ -1,9 +1,13 @@
-import { apiRequest } from './client';
+import { apiRequest, getCachedApiData } from './client';
 import type { Loan, LoanCreate, LoanHistory, LoanList, LoanMore, LoanRepayment, Transaction } from '../types/api';
 
 export async function getLoans(): Promise<Loan[]> {
   const response = await apiRequest<LoanList>('/loans');
   return response.items;
+}
+
+export function getCachedLoans(): Loan[] | undefined {
+  return getCachedApiData<LoanList>('/loans')?.items;
 }
 
 export function createLoan(payload: LoanCreate): Promise<Loan> {
