@@ -1,5 +1,62 @@
 export const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 const accessTokenStorageKey = 'expense_tracker_access_token';
+type CachedResponse = { value: unknown; updatedAt: number };
+const responseCache = new Map<string, CachedResponse>();
+const requestsInFlight = new Map<string, Promise<unknown>>();
+let authGeneration = 0;
+let cacheRevision = 0;
+
+function cacheTtl(path: string): number {
+  if (path.startsWith('/profile')) return 5 * 60_000;
+  if (path.startsWith('/accounts')) return 60_000;
+  if (path.startsWith('/dashboard') || path.startsWith('/transactions') || path.startsWith('/transfers') || path.startsWith('/loans')) return 30_000;
+  return 30_000;
+}
+
+function cacheKey(path: string): string {
+  return `${authGeneration}:${path}`;
+}
+
+export function getCachedApiData<T>(path: string): T | undefined {
+  return responseCache.get(cacheKey(path))?.value as T | undefined;
+}
+
+function refreshCachedRequest<T>(path: string, token: string, key: string, notify: boolean): Promise<T> {
+  const existing = requestsInFlight.get(key);
+  if (existing) return existing as Promise<T>;
+  const requestGeneration = authGeneration;
+  const requestRevision = cacheRevision;
+  const request = sendRequest<T>(path, { method: 'GET' }, token).then((value) => {
+    if (requestGeneration === authGeneration && requestRevision === cacheRevision && getAccessToken() === token) {
+      responseCache.set(key, { value, updatedAt: Date.now() });
+      if (notify && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('expense-tracker:api-data-updated', { detail: { path } }));
+      }
+    }
+    return value;
+  }).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) clearAuthSession();
+    throw error;
+  }).finally(() => { if (requestsInFlight.get(key) === request) requestsInFlight.delete(key); });
+  requestsInFlight.set(key, request);
+  return request;
+}
+
+export function invalidateApiCache(paths?: string[]): void {
+  cacheRevision += 1;
+  if (!paths) {
+    responseCache.clear();
+    requestsInFlight.clear();
+    return;
+  }
+  for (const key of [...responseCache.keys(), ...requestsInFlight.keys()]) {
+    const path = key.slice(key.indexOf(':') + 1);
+    if (paths.some((prefix) => path === prefix || path.startsWith(`${prefix}?`) || path.startsWith(`${prefix}/`))) {
+      responseCache.delete(key);
+      requestsInFlight.delete(key);
+    }
+  }
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -19,12 +76,18 @@ export function getAccessToken(): string | null {
 }
 
 export function setAccessToken(token: string): void {
+  authGeneration += 1;
+  responseCache.clear();
+  requestsInFlight.clear();
   window.sessionStorage.setItem(accessTokenStorageKey, token);
   window.dispatchEvent(new Event('expense-tracker:auth-changed'));
 }
 
 export function clearAuthSession(): void {
   if (typeof window === 'undefined') return;
+  authGeneration += 1;
+  responseCache.clear();
+  requestsInFlight.clear();
   window.sessionStorage.removeItem(accessTokenStorageKey);
   window.sessionStorage.removeItem('expense_tracker_profile_cache');
   window.dispatchEvent(new Event('expense-tracker:auth-changed'));
@@ -71,12 +134,37 @@ async function sendRequest<T>(path: string, init: RequestInit, token?: string): 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getAccessToken();
   if (!token) throw new ApiError('Authentication is required to access this data.', 401);
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method === 'GET') {
+    const key = cacheKey(path);
+    const cached = responseCache.get(key);
+    if (cached) {
+      if (Date.now() - cached.updatedAt > cacheTtl(path)) void refreshCachedRequest<T>(path, token, key, true).catch(() => undefined);
+      return cached.value as T;
+    }
+    try {
+      return await refreshCachedRequest<T>(path, token, key, false);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) clearAuthSession();
+      throw error;
+    }
+  }
   try {
     return await sendRequest<T>(path, init, token);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) clearAuthSession();
     throw error;
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('expense-tracker:financial-data-updated', () => {
+    invalidateApiCache(['/dashboard', '/accounts', '/transactions', '/loans']);
+  });
+  window.addEventListener('expense-tracker:profile-updated', (event) => {
+    const profile = (event as CustomEvent<unknown>).detail;
+    if (profile) responseCache.set(cacheKey('/profile'), { value: profile, updatedAt: Date.now() });
+  });
 }
 
 export function publicApiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {

@@ -11,12 +11,16 @@ export type TransactionQuery = {
   end_date?: string;
 };
 
-export function getTransactions(query: TransactionQuery = {}): Promise<TransactionList> {
+export function transactionCachePath(query: TransactionQuery = {}): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== '') params.set(key, String(value));
   }
-  return apiRequest<TransactionList>(`/transactions?${params.toString()}`);
+  return `/transactions?${params.toString()}`;
+}
+
+export function getTransactions(query: TransactionQuery = {}): Promise<TransactionList> {
+  return apiRequest<TransactionList>(transactionCachePath(query));
 }
 
 export function getTransactionSummary(): Promise<TransactionSummary> {

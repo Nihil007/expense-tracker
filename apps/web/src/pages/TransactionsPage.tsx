@@ -1,9 +1,9 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
-import { ApiError } from '../api/client';
+import { ApiError, getCachedApiData } from '../api/client';
 import { getAccounts } from '../api/accounts';
-import { getTransactionSummary, getTransactions } from '../api/transactions';
-import type { Account, Transaction, TransactionSummary, TransactionType } from '../types/api';
+import { getTransactionSummary, getTransactions, transactionCachePath, type TransactionQuery } from '../api/transactions';
+import type { Account, Transaction, TransactionList, TransactionSummary, TransactionType } from '../types/api';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingState } from '../components/feedback/LoadingState';
@@ -119,12 +119,12 @@ function TransactionDetails({ transaction, accounts, onClose }: { transaction: T
 type PageError = { title: string; message: string };
 
 export function TransactionsPage() {
-  const [summary, setSummary] = useState<TransactionSummary | null>(null);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [referenceLoading, setReferenceLoading] = useState(true);
+  const [summary, setSummary] = useState<TransactionSummary | null>(() => getCachedApiData<TransactionSummary>('/transactions/summary') ?? null);
+  const [accounts, setAccounts] = useState<Account[]>(() => getCachedApiData<Account[]>('/accounts') ?? []);
+  const [transactions, setTransactions] = useState<Transaction[]>(() => getCachedApiData<TransactionList>(transactionCachePath({ skip: 0, limit: 25 }))?.items ?? []);
+  const [total, setTotal] = useState(() => getCachedApiData<TransactionList>(transactionCachePath({ skip: 0, limit: 25 }))?.total ?? 0);
+  const [loading, setLoading] = useState(() => !getCachedApiData<TransactionList>(transactionCachePath({ skip: 0, limit: 25 })));
+  const [referenceLoading, setReferenceLoading] = useState(() => !getCachedApiData<TransactionSummary>('/transactions/summary') || !getCachedApiData<Account[]>('/accounts'));
   const [error, setError] = useState<PageError | null>(null);
   const [referenceError, setReferenceError] = useState<PageError | null>(null);
   const [searchInput, setSearchInput] = useState('');
@@ -139,6 +139,8 @@ export function TransactionsPage() {
   const [selected, setSelected] = useState<Transaction | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const dateRange = getDateRange(datePreset, customStart, customEnd);
+  const transactionQuery: TransactionQuery = { skip: (page - 1) * pageSize, limit: pageSize, transaction_type: type || undefined, account_id: accountId || undefined, search: search || undefined, start_date: dateRange.startDate, end_date: dateRange.endDate };
+  const currentTransactionCache = getCachedApiData<TransactionList>(transactionCachePath(transactionQuery));
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -152,7 +154,7 @@ export function TransactionsPage() {
 
   useEffect(() => {
     let active = true;
-    setReferenceLoading(true);
+    if (!getCachedApiData<TransactionSummary>('/transactions/summary') || !getCachedApiData<Account[]>('/accounts')) setReferenceLoading(true);
     setReferenceError(null);
     Promise.all([getTransactionSummary(), getAccounts()])
       .then(([nextSummary, nextAccounts]) => {
@@ -173,17 +175,9 @@ export function TransactionsPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (!currentTransactionCache) setLoading(true);
     setError(null);
-    getTransactions({
-      skip: (page - 1) * pageSize,
-      limit: pageSize,
-      transaction_type: type || undefined,
-      account_id: accountId || undefined,
-      search: search || undefined,
-      start_date: dateRange.startDate,
-      end_date: dateRange.endDate,
-    })
+    getTransactions(transactionQuery)
       .then((response) => {
         if (!active) return;
         setTransactions(response.items);
@@ -199,6 +193,20 @@ export function TransactionsPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [accountId, dateRange.endDate, dateRange.startDate, page, pageSize, reloadKey, search, type]);
+
+  useEffect(() => {
+    const handleDataUpdated = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string }>).detail?.path ?? '';
+      if (path === '/accounts' || path === '/transactions/summary' || path.startsWith('/transactions?')) setReloadKey((value) => value + 1);
+    };
+    const handleFinancialUpdate = () => setReloadKey((value) => value + 1);
+    window.addEventListener('expense-tracker:api-data-updated', handleDataUpdated);
+    window.addEventListener('expense-tracker:financial-data-updated', handleFinancialUpdate);
+    return () => {
+      window.removeEventListener('expense-tracker:api-data-updated', handleDataUpdated);
+      window.removeEventListener('expense-tracker:financial-data-updated', handleFinancialUpdate);
+    };
+  }, []);
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);

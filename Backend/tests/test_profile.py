@@ -41,6 +41,25 @@ def test_registration_requires_signup_fields_and_rejects_duplicate_email(client:
     assert client.post("/auth/register", json=duplicate_email).status_code == 409
 
 
+def test_registration_username_allows_only_ascii_letters_and_numbers(client: TestClient) -> None:
+    payload = {
+        "username": "nihil2004",
+        "first_name": "Nihil",
+        "second_name": "Suresh",
+        "email": "nihil2004@example.com",
+        "phone_number": "x",
+        "password": "secure password",
+        "confirm_password": "secure password",
+    }
+    for username in ("nihil2004", "shadha2026", "Nihil123"):
+        response = client.post("/auth/register", json={**payload, "username": username, "email": f"{username}@example.com"})
+        assert response.status_code == 201, response.text
+
+    for username in ("nihil 2004", "nihil_2004", "nihil-2004", "nihil.2004", "nihil@2004"):
+        response = client.post("/auth/register", json={**payload, "username": username, "email": f"{username.replace(' ', '')}@example.com"})
+        assert response.status_code == 422, username
+
+
 def test_profile_requires_authentication(client: TestClient) -> None:
     assert client.get("/profile").status_code == 401
     assert client.request("DELETE", "/profile/account", json={"password": "correct horse battery staple"}).status_code == 401

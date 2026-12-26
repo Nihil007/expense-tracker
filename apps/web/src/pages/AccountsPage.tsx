@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Banknote, Landmark, Pencil, Plus, Trash2 } from 'lucide-react';
 import { getAccounts } from '../api/accounts';
-import { ApiError } from '../api/client';
+import { ApiError, getCachedApiData } from '../api/client';
 import { AccountDetailsModal } from '../components/accounts/AccountDetailsModal';
 import { AccountFormModal } from '../components/accounts/AccountFormModal';
 import { DeleteAccountModal } from '../components/accounts/DeleteAccountModal';
@@ -28,8 +28,8 @@ function AccountCard({ account, onOpen, onRename, onDelete }: { account: Account
 }
 
 export function AccountsPage() {
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [accounts, setAccounts] = useState<Account[]>(() => getCachedApiData<Account[]>('/accounts') ?? []);
+  const [loading, setLoading] = useState(() => !getCachedApiData<Account[]>('/accounts'));
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [modal, setModal] = useState<AccountModal>(null);
   const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
@@ -38,7 +38,7 @@ export function AccountsPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (!getCachedApiData<Account[]>('/accounts')) setLoading(true);
     setError(null);
     getAccounts()
       .then((nextAccounts) => { if (active) setAccounts(nextAccounts); })
@@ -52,6 +52,15 @@ export function AccountsPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [reloadKey]);
+
+  useEffect(() => {
+    const handleCachedUpdate = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string }>).detail?.path;
+      if (path === '/accounts') setReloadKey((value) => value + 1);
+    };
+    window.addEventListener('expense-tracker:api-data-updated', handleCachedUpdate);
+    return () => window.removeEventListener('expense-tracker:api-data-updated', handleCachedUpdate);
+  }, []);
 
   const cashAccount = accounts.find((account) => account.account_type === 'CASH');
   const bankAccounts = accounts.filter((account) => account.account_type === 'BANK' && account.is_active);

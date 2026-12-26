@@ -7,7 +7,7 @@ from app.schemas.common import AccountRead
 
 
 class RegisterRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9]+$")
     first_name: str = Field(min_length=1, max_length=120)
     second_name: str = Field(min_length=1, max_length=120)
     email: EmailStr

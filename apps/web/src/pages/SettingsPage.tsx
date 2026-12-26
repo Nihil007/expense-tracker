@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Check, CircleUserRound, CreditCard, Eye, KeyRound, LogOut, Monitor, Moon, Pencil, Sun, Trash2, Upload, UserRound, X } from 'lucide-react';
-import { ApiError, apiAssetUrl, clearAuthSession } from '../api/client';
+import { ApiError, apiAssetUrl, clearAuthSession, getCachedApiData } from '../api/client';
 import { changePassword, deleteUserAccount, getAvatarPresets, getProfile, removeProfileAvatar, selectProfileAvatar, updateProfile, uploadProfileAvatar } from '../api/profile';
 import { useThemePreference } from '../providers/ThemeProvider';
 import type { AvatarPreset, ThemePreference, UserProfile } from '../types/api';
@@ -13,9 +13,9 @@ const acceptedImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 function message(error: unknown, fallback: string) { return error instanceof ApiError ? error.message : fallback; }
 
 export function SettingsPage() {
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [presets, setPresets] = useState<AvatarPreset[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<UserProfile | null>(() => getCachedApiData<UserProfile>('/profile') ?? null);
+  const [presets, setPresets] = useState<AvatarPreset[]>(() => getCachedApiData<{ items: AvatarPreset[] }>('/profile/avatars')?.items ?? []);
+  const [loading, setLoading] = useState(() => !getCachedApiData<UserProfile>('/profile') || !getCachedApiData<{ items: AvatarPreset[] }>('/profile/avatars'));
   const [pageError, setPageError] = useState('');
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
@@ -29,6 +29,16 @@ export function SettingsPage() {
     Promise.all([getProfile(), getAvatarPresets()]).then(([user, avatarList]) => {
       setProfile(user); setPresets(avatarList.items);
     }).catch((error: unknown) => setPageError(message(error, 'Could not load settings.'))).finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    const handleProfileRefresh = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string }>).detail?.path;
+      if (path !== '/profile') return;
+      getProfile().then(setProfile).catch((error: unknown) => setPageError(message(error, 'Could not refresh profile.')));
+    };
+    window.addEventListener('expense-tracker:api-data-updated', handleProfileRefresh);
+    return () => window.removeEventListener('expense-tracker:api-data-updated', handleProfileRefresh);
   }, []);
 
   function finishLogout() {

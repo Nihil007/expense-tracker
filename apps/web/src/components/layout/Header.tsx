@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleUserRound } from 'lucide-react';
-import { ApiError, apiAssetUrl, clearAuthSession } from '../../api/client';
+import { ApiError, apiAssetUrl, clearAuthSession, getCachedApiData } from '../../api/client';
 import { getProfile } from '../../api/profile';
 import type { UserProfile } from '../../types/api';
 import { avatarIconFor } from '../../utils/avatar';
@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 type Props = { title: string };
 
 export function Header({ title }: Props) {
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(() => getCachedApiData<UserProfile>('/profile') ?? null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -24,10 +24,15 @@ export function Header({ title }: Props) {
       requestVersion += 1;
       setProfile((event as CustomEvent<UserProfile>).detail);
     };
+    const onCachedProfileUpdated = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string }>).detail?.path;
+      if (path === '/profile') load();
+    };
     load();
     window.addEventListener('expense-tracker:auth-changed', load);
     window.addEventListener('expense-tracker:profile-updated', onProfileUpdated);
-    return () => { live = false; requestVersion += 1; window.removeEventListener('expense-tracker:auth-changed', load); window.removeEventListener('expense-tracker:profile-updated', onProfileUpdated); };
+    window.addEventListener('expense-tracker:api-data-updated', onCachedProfileUpdated);
+    return () => { live = false; requestVersion += 1; window.removeEventListener('expense-tracker:auth-changed', load); window.removeEventListener('expense-tracker:profile-updated', onProfileUpdated); window.removeEventListener('expense-tracker:api-data-updated', onCachedProfileUpdated); };
   }, []);
   useEffect(() => {
     if (!menuOpen) return;

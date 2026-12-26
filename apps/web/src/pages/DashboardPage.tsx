@@ -30,7 +30,7 @@ export function DashboardPage() {
   function handleSaved() {
     setModal(null);
     setNotice(modal === 'income' ? 'Money added successfully.' : modal === 'expense' ? 'Expense recorded successfully.' : 'Transfer completed successfully.');
-    refresh();
+    window.dispatchEvent(new CustomEvent('expense-tracker:financial-data-updated'));
   }
 
   return (

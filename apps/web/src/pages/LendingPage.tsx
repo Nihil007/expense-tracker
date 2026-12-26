@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, Plus, Trash2, WalletCards } from 'lucide-react';
 import { getAccounts } from '../api/accounts';
-import { ApiError } from '../api/client';
+import { ApiError, getCachedApiData } from '../api/client';
 import { getLoans } from '../api/loans';
 import { LoanActionModal, type LoanAction } from '../components/lending/LoanActionModal';
 import { LoanDetailsModal } from '../components/lending/LoanDetailsModal';
@@ -34,9 +34,9 @@ function LoanCard({ loan, onOpen, onMore, onRepay, onDelete }: { loan: Loan; onO
 }
 
 export function LendingPage() {
-  const [loans, setLoans] = useState<Loan[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loans, setLoans] = useState<Loan[]>(() => getCachedApiData<Loan[]>('/loans') ?? []);
+  const [accounts, setAccounts] = useState<Account[]>(() => getCachedApiData<Account[]>('/accounts') ?? []);
+  const [loading, setLoading] = useState(() => !getCachedApiData<Loan[]>('/loans') || !getCachedApiData<Account[]>('/accounts'));
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [activeTab, setActiveTab] = useState<DirectionTab>('LEND_TO');
   const [action, setAction] = useState<LoanAction | null>(null);
@@ -47,7 +47,7 @@ export function LendingPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (!getCachedApiData<Loan[]>('/loans') || !getCachedApiData<Account[]>('/accounts')) setLoading(true);
     setError(null);
     Promise.all([getLoans(), getAccounts()])
       .then(([nextLoans, nextAccounts]) => {
@@ -65,6 +65,15 @@ export function LendingPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [reloadKey]);
+
+  useEffect(() => {
+    const handleCachedUpdate = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string }>).detail?.path;
+      if (path === '/loans' || path === '/accounts') setReloadKey((value) => value + 1);
+    };
+    window.addEventListener('expense-tracker:api-data-updated', handleCachedUpdate);
+    return () => window.removeEventListener('expense-tracker:api-data-updated', handleCachedUpdate);
+  }, []);
 
   const lentLoans = useMemo(() => loans.filter((loan) => loan.direction === 'LEND_TO'), [loans]);
   const borrowedLoans = useMemo(() => loans.filter((loan) => loan.direction === 'LEND_FROM'), [loans]);

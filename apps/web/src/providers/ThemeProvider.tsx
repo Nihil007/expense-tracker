@@ -59,6 +59,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     try {
       const profile = await updateTheme(nextPreference);
       setPreference(profile.theme_preference);
+      window.dispatchEvent(new CustomEvent('expense-tracker:profile-updated', { detail: profile }));
     } catch (error) {
       setPreference(previousPreference);
       throw error;

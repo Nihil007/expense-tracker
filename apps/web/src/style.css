@@ -167,6 +167,12 @@ a { color: inherit; }
 .transaction-amount.is-transfer { color: var(--teal-accent); }
 .dashboard-state, .error-state, .empty-state { display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 .dashboard-state { min-height: 106px; padding: 19px; color: var(--secondary-text); font-size: 12px; }
+.loading-state { display: block; }
+.loading-skeleton { display: grid; gap: 10px; padding-top: 5px; }
+.loading-skeleton i { display: block; height: 11px; max-width: 74%; border-radius: 4px; background: linear-gradient(90deg, var(--border), color-mix(in srgb, var(--border) 45%, white), var(--border)); background-size: 220% 100%; animation: loading-shimmer 1.2s ease-in-out infinite; }
+.loading-skeleton i:nth-child(2) { max-width: 91%; }
+.loading-skeleton i:nth-child(3) { max-width: 56%; }
+@keyframes loading-shimmer { to { background-position: -220% 0; } }
 .loading-spinner, .button-spinner { width: 18px; height: 18px; border: 2px solid #d5e4e2; border-top-color: var(--teal-accent); border-radius: 50%; animation: spin 750ms linear infinite; }
 .error-state { min-height: 78px; padding: 14px 16px; border-color: #efd6d4; background: #fffdfd; }
 .error-state-icon { display: grid; width: 35px; height: 35px; flex: 0 0 35px; place-items: center; border-radius: 50%; color: var(--expense); background: #fcf1f0; }
