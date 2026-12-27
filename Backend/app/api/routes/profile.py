@@ -1,16 +1,16 @@
 from pathlib import Path
-import os
+import logging
 import shutil
-import tempfile
-from uuid import uuid4
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import settings
 from app.core.security import hash_password, verify_password
+from app.services.cloudinary_storage import delete_profile_image, upload_profile_image
 from app.models.account import Account
 from app.models.lending import LendingPerson, Loan
 from app.models.transaction import Transaction
@@ -27,6 +27,7 @@ from app.schemas.profile import (
 )
 
 router = APIRouter(prefix="/profile", tags=["profile"])
+logger = logging.getLogger(__name__)
 
 MAX_AVATAR_SIZE = 5 * 1024 * 1024
 PRESET_AVATARS = (
@@ -60,7 +61,12 @@ def _avatar_file(user_id: object, reference: str | None) -> Path | None:
     return candidate
 
 
-def _remove_avatar(user_id: object, reference: str | None) -> None:
+def _remove_avatar(user_id: object, reference: str | None, public_id: str | None = None) -> None:
+    if public_id:
+        try:
+            delete_profile_image(public_id)
+        except Exception:
+            logger.exception("Could not remove a replaced profile image from Cloudinary")
     path = _avatar_file(user_id, reference)
     if path is not None:
         path.unlink(missing_ok=True)
@@ -131,10 +137,12 @@ def select_avatar_preset(payload: AvatarPresetSelect, db: DbSession, user: Curre
     if payload.avatar_reference not in allowed:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Choose one of the available preset avatars")
     previous = user.avatar_reference
+    previous_public_id = user.avatar_public_id
     user.avatar_reference = payload.avatar_reference
+    user.avatar_public_id = None
     db.commit()
     db.refresh(user)
-    _remove_avatar(user.id, previous)
+    _remove_avatar(user.id, previous, previous_public_id)
     return _profile(user)
 
 
@@ -145,52 +153,56 @@ async def upload_avatar(db: DbSession, user: CurrentUser, file: UploadFile = Fil
     if allowed_types is None or (file.content_type and file.content_type.lower() not in allowed_types):
         raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="Upload a JPG, JPEG, PNG, or WEBP image")
 
-    user_dir = settings.uploads_dir / str(user.id)
-    user_dir.mkdir(parents=True, exist_ok=True)
-    temp_path: Path | None = None
     header = bytearray()
+    content = bytearray()
     total_size = 0
     try:
-        with tempfile.NamedTemporaryFile(mode="wb", prefix=".avatar-", dir=user_dir, delete=False) as output:
-            temp_path = Path(output.name)
-            while chunk := await file.read(64 * 1024):
-                total_size += len(chunk)
-                if total_size > MAX_AVATAR_SIZE:
-                    raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Profile images must be 5 MB or smaller")
-                if len(header) < 12:
-                    header.extend(chunk[: 12 - len(header)])
-                output.write(chunk)
+        while chunk := await file.read(64 * 1024):
+            total_size += len(chunk)
+            if total_size > MAX_AVATAR_SIZE:
+                raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Profile images must be 5 MB or smaller")
+            if len(header) < 12:
+                header.extend(chunk[: 12 - len(header)])
+            content.extend(chunk)
         if total_size == 0 or not _valid_image_signature(extension, bytes(header)):
             raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="The file does not match its supported image type")
 
-        filename = f"{uuid4().hex}{extension}"
-        final_path = user_dir / filename
-        os.replace(temp_path, final_path)
-        temp_path = None
+        content_type = {
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+            ".webp": "image/webp",
+        }[extension]
+        secure_url, public_id = await run_in_threadpool(upload_profile_image, user.id, bytes(content), file.filename or f"profile{extension}", content_type)
         previous = user.avatar_reference
-        user.avatar_reference = f"/uploads/{user.id}/{filename}"
+        previous_public_id = user.avatar_public_id
+        user.avatar_reference = secure_url
+        user.avatar_public_id = public_id
         try:
             db.commit()
             db.refresh(user)
         except Exception:
             db.rollback()
-            final_path.unlink(missing_ok=True)
+            try:
+                await run_in_threadpool(delete_profile_image, public_id)
+            except Exception:
+                logger.exception("Could not remove an uncommitted profile image from Cloudinary")
             raise
-        _remove_avatar(user.id, previous)
+        _remove_avatar(user.id, previous, previous_public_id)
         return _profile(user)
     finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
         await file.close()
 
 
 @router.delete("/avatar", response_model=UserProfileRead)
 def remove_avatar(db: DbSession, user: CurrentUser) -> UserProfileRead:
     previous = user.avatar_reference
+    previous_public_id = user.avatar_public_id
     user.avatar_reference = None
+    user.avatar_public_id = None
     db.commit()
     db.refresh(user)
-    _remove_avatar(user.id, previous)
+    _remove_avatar(user.id, previous, previous_public_id)
     return _profile(user)
 
 
@@ -210,11 +222,14 @@ def delete_user_account(payload: AccountDeletionRequest, db: DbSession, user: Cu
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
 
     user_id = user.id
+    avatar_reference = user.avatar_reference
+    avatar_public_id = user.avatar_public_id
     db.execute(delete(Transaction).where(Transaction.user_id == user_id))
     db.execute(delete(Loan).where(Loan.user_id == user_id))
     db.execute(delete(Account).where(Account.user_id == user_id))
     db.execute(delete(LendingPerson).where(LendingPerson.user_id == user_id))
     db.execute(delete(User).where(User.id == user_id))
     db.commit()
+    _remove_avatar(user_id, avatar_reference, avatar_public_id)
     _remove_user_uploads(user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

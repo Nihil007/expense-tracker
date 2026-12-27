@@ -1,10 +1,27 @@
-from pathlib import Path
+from itertools import count
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import settings
+from app.api.routes import profile as profile_routes
 from tests.conftest import register
+
+
+@pytest.fixture()
+def cloudinary_mock(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    uploaded: list[str] = []
+    deleted: list[str] = []
+    sequence = count(1)
+
+    def upload(user_id, image: bytes, filename: str, content_type: str) -> tuple[str, str]:
+        public_id = f"expense-tracker/users/{user_id}/profile-{next(sequence)}"
+        uploaded.append(public_id)
+        return f"https://res.cloudinary.test/{public_id}", public_id
+
+    monkeypatch.setattr(profile_routes, "upload_profile_image", upload)
+    monkeypatch.setattr(profile_routes, "delete_profile_image", deleted.append)
+    return {"uploaded": uploaded, "deleted": deleted}
 
 
 def test_registration_requires_signup_fields_and_rejects_duplicate_email(client: TestClient) -> None:
@@ -107,7 +124,7 @@ def test_profile_fields_can_be_updated_independently(client: TestClient) -> None
     assert blank_phone.status_code == 422
 
 
-def test_password_change_and_avatar_lifecycle(client: TestClient) -> None:
+def test_password_change_and_avatar_lifecycle(client: TestClient, cloudinary_mock: dict[str, list[str]]) -> None:
     _, headers = register(client)
     changed = client.post("/profile/password", headers=headers, json={"current_password": "correct horse battery staple", "new_password": "brand new secure password", "confirm_password": "brand new secure password"})
     assert changed.status_code == 204
@@ -122,17 +139,18 @@ def test_password_change_and_avatar_lifecycle(client: TestClient) -> None:
     uploaded = client.post("/profile/avatar/upload", headers=headers, files={"file": ("avatar.png", valid_png, "image/png")})
     assert uploaded.status_code == 200, uploaded.text
     reference = uploaded.json()["avatar_reference"]
-    assert reference
-    assert client.get(reference).content == valid_png
+    assert reference.startswith("https://res.cloudinary.test/")
+    assert cloudinary_mock["uploaded"]
     invalid = client.post("/profile/avatar/upload", headers=headers, files={"file": ("avatar.png", b"not a png", "image/png")})
     assert invalid.status_code == 415
     too_large = client.post("/profile/avatar/upload", headers=headers, files={"file": ("large.png", b"\x89PNG\r\n\x1a\n" + b"x" * (5 * 1024 * 1024), "image/png")})
     assert too_large.status_code == 413
     removed = client.delete("/profile/avatar", headers=headers)
     assert removed.status_code == 200 and removed.json()["avatar_reference"] is None
+    assert cloudinary_mock["deleted"] == cloudinary_mock["uploaded"]
 
 
-def test_avatar_is_persisted_across_profile_reads_and_new_login(client: TestClient) -> None:
+def test_avatar_is_persisted_across_profile_reads_and_new_login(client: TestClient, cloudinary_mock: dict[str, list[str]]) -> None:
     _, headers = register(client)
     image_one = b"\x89PNG\r\n\x1a\n" + b"persistent first image"
     image_two = b"\x89PNG\r\n\x1a\n" + b"persistent replacement"
@@ -140,28 +158,25 @@ def test_avatar_is_persisted_across_profile_reads_and_new_login(client: TestClie
     first = client.post("/profile/avatar/upload", headers=headers, files={"file": ("first.png", image_one, "image/png")})
     assert first.status_code == 200, first.text
     first_reference = first.json()["avatar_reference"]
+    first_public_id = cloudinary_mock["uploaded"][0]
     assert client.get("/profile", headers=headers).json()["avatar_reference"] == first_reference
-    first_path = settings.uploads_dir / first.json()["id"] / Path(first_reference).name
-    assert first_path.is_file()
-    assert client.get(first_reference).content == image_one
 
     login = client.post("/auth/login", json={"identifier": "alice", "password": "correct horse battery staple"})
     assert login.status_code == 200, login.text
     new_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert client.get("/profile", headers=new_headers).json()["avatar_reference"] == first_reference
-    assert client.get(first_reference).content == image_one
 
     replacement = client.post("/profile/avatar/upload", headers=new_headers, files={"file": ("replacement.png", image_two, "image/png")})
     assert replacement.status_code == 200, replacement.text
     replacement_reference = replacement.json()["avatar_reference"]
+    replacement_public_id = cloudinary_mock["uploaded"][1]
     assert replacement_reference != first_reference
-    assert not first_path.exists()
-    assert client.get(replacement_reference).content == image_two
+    assert cloudinary_mock["deleted"] == [first_public_id]
 
     preset = client.put("/profile/avatar/preset", headers=new_headers, json={"avatar_reference": "preset:leaf"})
     assert preset.status_code == 200
     assert client.get("/profile", headers=new_headers).json()["avatar_reference"] == "preset:leaf"
-    assert not (settings.uploads_dir / replacement.json()["id"] / Path(replacement_reference).name).exists()
+    assert cloudinary_mock["deleted"] == [first_public_id, replacement_public_id]
     assert client.post("/auth/login", json={"identifier": "alice", "password": "correct horse battery staple"}).status_code == 200
 
     removed = client.delete("/profile/avatar", headers=new_headers)
@@ -182,7 +197,7 @@ def test_preset_avatar_persists_across_login_and_remove_does_not_touch_presets(c
     assert client.get("/profile/avatars", headers=new_headers).json()["items"]
 
 
-def test_delete_user_account_requires_password_and_removes_all_user_data(client: TestClient) -> None:
+def test_delete_user_account_requires_password_and_removes_all_user_data(client: TestClient, cloudinary_mock: dict[str, list[str]]) -> None:
     alice, alice_headers = register(client, "alice")
     _, bob_headers = register(client, "bobby")
     cash_id = client.get("/accounts", headers=alice_headers).json()["items"][0]["id"]
@@ -194,8 +209,7 @@ def test_delete_user_account_requires_password_and_removes_all_user_data(client:
     image = b"\x89PNG\r\n\x1a\n" + b"account-delete-avatar"
     uploaded = client.post("/profile/avatar/upload", headers=alice_headers, files={"file": ("avatar.png", image, "image/png")})
     assert uploaded.status_code == 200, uploaded.text
-    avatar_path = settings.uploads_dir / alice["user"]["id"] / Path(uploaded.json()["avatar_reference"]).name
-    assert avatar_path.is_file()
+    avatar_public_id = cloudinary_mock["uploaded"][0]
 
     wrong_password = client.request("DELETE", "/profile/account", headers=alice_headers, json={"password": "wrong password"})
     assert wrong_password.status_code == 400
@@ -204,7 +218,7 @@ def test_delete_user_account_requires_password_and_removes_all_user_data(client:
 
     removed = client.request("DELETE", "/profile/account", headers=alice_headers, json={"password": "correct horse battery staple"})
     assert removed.status_code == 204
-    assert not avatar_path.exists()
+    assert cloudinary_mock["deleted"] == [avatar_public_id]
     assert client.get("/profile", headers=alice_headers).status_code == 401
     assert client.get("/accounts", headers=alice_headers).status_code == 401
     assert client.get("/transactions", headers=alice_headers).status_code == 401
