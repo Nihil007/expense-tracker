@@ -50,3 +50,4 @@ class AuthResponse(BaseModel):
 class LoginRequest(BaseModel):
     identifier: str = Field(min_length=1, max_length=320)
     password: str = Field(min_length=1, max_length=128)
+    remember_me: bool = False

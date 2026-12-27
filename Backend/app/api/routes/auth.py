@@ -51,7 +51,7 @@ def login(payload: LoginRequest, db: DbSession) -> AuthResponse:
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username/email or password", headers={"WWW-Authenticate": "Bearer"})
     cash = db.scalar(select(Account).where(Account.user_id == user.id, Account.account_type == "CASH"))
-    return AuthResponse(access_token=create_access_token(user.id), user=UserRead.model_validate(user), default_account=cash)
+    return AuthResponse(access_token=create_access_token(user.id, remember_me=payload.remember_me), user=UserRead.model_validate(user), default_account=cash)
 
 
 @router.get("/me", response_model=UserRead)

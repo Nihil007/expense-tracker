@@ -22,10 +22,11 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: UUID) -> str:
+def create_access_token(user_id: UUID, remember_me: bool = False) -> str:
     if settings.jwt_secret_key is None:
         raise RuntimeError("JWT_SECRET_KEY must be configured before issuing access tokens")
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
+    lifetime = timedelta(days=30) if remember_me else timedelta(minutes=settings.access_token_expire_minutes)
+    expires_at = datetime.now(timezone.utc) + lifetime
     return jwt.encode({"sub": str(user_id), "exp": expires_at}, settings.jwt_secret_key.get_secret_value(), algorithm=settings.jwt_algorithm)
 
 

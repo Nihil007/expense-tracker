@@ -1,8 +1,11 @@
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 
+import jwt
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from tests.conftest import bank_account, register
 
 
@@ -24,6 +27,33 @@ def test_login_and_me(client: TestClient) -> None:
     assert login.status_code == 200
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {login.json()['access_token']}"}).json()["username"] == "alice"
     assert client.post("/auth/login", json={"identifier": "alice", "password": "wrong password"}).status_code == 401
+
+
+def test_login_remember_me_controls_server_issued_jwt_expiration(client: TestClient) -> None:
+    register(client)
+    standard = client.post("/auth/login", json={"identifier": "alice", "password": "correct horse battery staple"})
+    remembered = client.post("/auth/login", json={"identifier": "alice", "password": "correct horse battery staple", "remember_me": True})
+    assert standard.status_code == 200
+    assert remembered.status_code == 200
+
+    secret = settings.jwt_secret_key.get_secret_value()
+    now = datetime.now(timezone.utc).timestamp()
+    normal_exp = jwt.decode(standard.json()["access_token"], secret, algorithms=[settings.jwt_algorithm])["exp"]
+    remembered_exp = jwt.decode(remembered.json()["access_token"], secret, algorithms=[settings.jwt_algorithm])["exp"]
+    assert settings.access_token_expire_minutes * 60 - 5 <= normal_exp - now <= settings.access_token_expire_minutes * 60 + 1
+    assert 30 * 24 * 60 * 60 - 5 <= remembered_exp - now <= 30 * 24 * 60 * 60 + 1
+
+
+def test_expired_jwt_is_rejected_for_protected_requests(client: TestClient) -> None:
+    registered, _ = register(client)
+    secret = settings.jwt_secret_key.get_secret_value()
+    token = jwt.encode(
+        {"sub": registered["user"]["id"], "exp": datetime.now(timezone.utc) - timedelta(seconds=1)},
+        secret,
+        algorithm=settings.jwt_algorithm,
+    )
+    response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401
 
 
 def test_multiple_bank_accounts_and_duplicate_name(client: TestClient) -> None:

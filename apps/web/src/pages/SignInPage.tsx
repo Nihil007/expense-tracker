@@ -13,6 +13,7 @@ export function SignInPage() {
   const location = useLocation();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -30,8 +31,8 @@ export function SignInPage() {
     loadingRef.current = true;
     setLoading(true);
     try {
-      const response = await login(identifier.trim(), password);
-      setAccessToken(response.access_token);
+      const response = await login(identifier.trim(), password, rememberMe);
+      setAccessToken(response.access_token, rememberMe);
       const profile = await getProfile();
       window.dispatchEvent(new CustomEvent<UserProfile>('expense-tracker:profile-updated', { detail: profile }));
       navigate('/dashboard', { replace: true });
@@ -56,6 +57,7 @@ export function SignInPage() {
       <form className="auth-form" onSubmit={(event) => void submit(event)}>
         <label className="form-field" htmlFor="signin-identifier"><span>Username or Email</span><input id="signin-identifier" type="text" autoComplete="username" value={identifier} onChange={(event) => setIdentifier(event.target.value)} required disabled={loading} /></label>
         <label className="form-field" htmlFor="signin-password"><span>Password</span><span className="auth-password-input"><input id="signin-password" type={passwordVisible ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required disabled={loading} /><button className="auth-password-toggle" type="button" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((visible) => !visible)} disabled={loading}>{passwordVisible ? <EyeOff size={16}/> : <Eye size={16}/>}</button></span></label>
+        <label className="remember-me-field"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} disabled={loading}/><span>Remember me</span></label>
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button className="button-primary auth-submit" type="submit" disabled={loading || !identifier.trim() || !password}>{loading && <span className="button-spinner" aria-hidden="true"/>}{loading ? 'Signing in…' : 'Sign in'}</button>
       </form>

@@ -652,6 +652,10 @@ a { color: inherit; }
 .auth-password-toggle { display: grid; width: 39px; min-width: 39px; height: 39px; place-items: center; border: 0; color: var(--secondary-text); background: transparent; cursor: pointer; }
 .auth-password-toggle:hover:not(:disabled) { color: var(--teal-accent); }
 .auth-password-toggle:focus-visible { outline: 2px solid var(--teal-accent); outline-offset: -3px; border-radius: 4px; }
+.remember-me-field { display: flex; width: fit-content; align-items: center; gap: 8px; margin-top: -6px; color: var(--secondary-text); font-size: 11px; font-weight: 500; cursor: pointer; }
+.remember-me-field input { width: 15px; height: 15px; margin: 0; accent-color: var(--teal-accent); cursor: pointer; }
+.remember-me-field input:focus-visible { outline: 2px solid var(--teal-accent); outline-offset: 2px; }
+.remember-me-field input:disabled { cursor: not-allowed; }
 .auth-name-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
 .auth-error { margin: 0; color: #a53d3d; font-size: 11px; line-height: 1.5; }
 .auth-notice { margin: 0 0 15px; padding: 10px 11px; border: 1px solid #cde8d8; border-radius: 5px; color: #176a48; background: #f2faf5; font-size: 11px; line-height: 1.45; }

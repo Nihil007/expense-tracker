@@ -1,5 +1,6 @@
 export const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 const accessTokenStorageKey = 'expense_tracker_access_token';
+const rememberedAccessTokenStorageKey = 'expense_tracker_remembered_access_token';
 type CachedResponse = { value: unknown; updatedAt: number };
 const responseCache = new Map<string, CachedResponse>();
 const requestsInFlight = new Map<string, Promise<unknown>>();
@@ -72,14 +73,46 @@ export class ApiError extends Error {
 
 export function getAccessToken(): string | null {
   if (typeof window === 'undefined') return null;
-  return window.sessionStorage.getItem(accessTokenStorageKey);
+  const token = window.localStorage.getItem(rememberedAccessTokenStorageKey) ?? window.sessionStorage.getItem(accessTokenStorageKey);
+  if (token && isAccessTokenExpired(token)) {
+    clearAuthSession();
+    return null;
+  }
+  return token;
 }
 
-export function setAccessToken(token: string): void {
+function readAccessTokenExpiry(token: string): number | null {
+  try {
+    const encodedPayload = token.split('.')[1];
+    if (!encodedPayload) return null;
+    const normalized = encodedPayload.replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(window.atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '='))) as { exp?: unknown };
+    return typeof payload.exp === 'number' && Number.isFinite(payload.exp) ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function isAccessTokenExpired(token: string): boolean {
+  const expiry = readAccessTokenExpiry(token);
+  return expiry !== null && expiry <= Date.now();
+}
+
+export function getAccessTokenExpiry(): number | null {
+  const token = typeof window === 'undefined'
+    ? null
+    : window.localStorage.getItem(rememberedAccessTokenStorageKey) ?? window.sessionStorage.getItem(accessTokenStorageKey);
+  return token ? readAccessTokenExpiry(token) : null;
+}
+
+export function setAccessToken(token: string, rememberMe = false): void {
   authGeneration += 1;
   responseCache.clear();
   requestsInFlight.clear();
-  window.sessionStorage.setItem(accessTokenStorageKey, token);
+  window.sessionStorage.removeItem(accessTokenStorageKey);
+  window.localStorage.removeItem(rememberedAccessTokenStorageKey);
+  if (rememberMe) window.localStorage.setItem(rememberedAccessTokenStorageKey, token);
+  else window.sessionStorage.setItem(accessTokenStorageKey, token);
   window.dispatchEvent(new Event('expense-tracker:auth-changed'));
 }
 
@@ -89,6 +122,7 @@ export function clearAuthSession(): void {
   responseCache.clear();
   requestsInFlight.clear();
   window.sessionStorage.removeItem(accessTokenStorageKey);
+  window.localStorage.removeItem(rememberedAccessTokenStorageKey);
   window.sessionStorage.removeItem('expense_tracker_profile_cache');
   window.dispatchEvent(new Event('expense-tracker:auth-changed'));
 }

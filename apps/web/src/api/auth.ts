@@ -1,8 +1,8 @@
 import { publicApiRequest } from './client';
 import type { LoginResponse } from '../types/api';
 
-export function login(identifier: string, password: string): Promise<LoginResponse> {
-  return publicApiRequest<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password }) });
+export function login(identifier: string, password: string, rememberMe = false): Promise<LoginResponse> {
+  return publicApiRequest<LoginResponse>('/auth/login', { method: 'POST', body: JSON.stringify({ identifier, password, remember_me: rememberMe }) });
 }
 
 export type RegistrationPayload = {
